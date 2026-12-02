@@ -1,6 +1,15 @@
 {
-  "updatedAt": "2026-11-02",
+  "updatedAt": "2026-12-02",
   "series": [
+    {
+      "code": "EDO1236",
+      "saleStart": "2026-12-01",
+      "saleEnd": "2026-12-31",
+      "firstPeriodRate": "5.35",
+      "margin": "2.00",
+      "sourceUrl": "https://www.obligacjeskarbowe.pl/oferta-obligacji/obligacje-10-letnie-edo/edo1236/",
+      "verifiedAt": "2026-12-02"
+    },
     {
       "code": "EDO1136",
       "saleStart": "2026-11-01",
