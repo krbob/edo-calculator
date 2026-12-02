@@ -155,6 +155,10 @@ Po alercie sprawdź pierwszy nieudany krok. Dla błędu parsera popraw selektory
 przykład HTML do testów; dla awarii sieci ponów **Refresh EDO catalog** przez **Run workflow**.
 Jeśli PR został już scalony, a publikacja obrazu nie powiodła się, ponów nieudane zadanie
 publikacji w **CI Pipeline** albo uruchom ten workflow ręcznie na `main`.
+Jeśli CI katalogowego PR ma stan `action_required`, sprawdź różnice w `series.json`
+i wybierz **Approve workflows to run** na stronie PR. Po sukcesie wymaganego
+`ci-required` scal PR. Push na `main` po ręcznym scaleniu uruchomi publikację obrazu.
+Konfigurację bezobsługowych aktualizacji opisuje [dokumentacja katalogu serii](development.md#webui-i-katalog-serii).
 Udany run bez zmiany katalogu nie publikuje ponownie obrazu. Wynik ostatniej kontroli
 jest widoczny w Actions; daty w snapshotcie nie są codziennym sygnałem działania automatu.
 

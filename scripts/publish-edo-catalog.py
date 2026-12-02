@@ -15,25 +15,44 @@ def gh(*args):
     return subprocess.check_output(["gh", *args], text=True)
 
 
-def runs(branch):
-    return json.loads(gh("run", "list", "--workflow", "ci.yml", "--branch", branch,
+def watch(run_id):
+    subprocess.run(["gh", "run", "watch", str(run_id), "--exit-status", "--interval", "10"],
+                   check=True, timeout=900)
+
+
+def wait_for_pr_ci(number, sha):
+    endpoint = f"repos/{{owner}}/{{repo}}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha}"
+    for _ in range(30):
+        for run in json.loads(gh("api", endpoint))["workflow_runs"]:
+            if not any(pr["number"] == number for pr in run["pull_requests"]):
+                continue
+            if run["conclusion"] == "action_required":
+                raise RuntimeError(f"PR #{number} needs workflow approval. Open the PR and select "
+                                   f"'Approve workflows to run'. CI: {run['html_url']}")
+            print(f"Waiting for PR #{number} CI at {sha}: {run['html_url']}", flush=True)
+            watch(run["id"])
+            return
+        time.sleep(2)
+    raise RuntimeError(f"No pull_request CI run found for PR #{number} at {sha}.")
+
+
+def main_runs():
+    return json.loads(gh("run", "list", "--workflow", "ci.yml", "--branch", "main",
                          "--event", "workflow_dispatch", "--limit", "30", "--json", "databaseId,headSha"))
 
 
-def run_ci(branch, sha):
-    previous = {run["databaseId"] for run in runs(branch)}
-    # GITHUB_TOKEN pushes/merges do not start push CI. Dispatch it explicitly so both
-    # the protected-branch check and the image publication actually run.
-    gh("workflow", "run", "ci.yml", "--ref", branch)
+def publish_image(sha):
+    previous = {run["databaseId"] for run in main_runs()}
+    # Merges made with GITHUB_TOKEN do not trigger the push workflow on main.
+    gh("workflow", "run", "ci.yml", "--ref", "main")
     for _ in range(30):
-        for run in runs(branch):
+        for run in main_runs():
             if run["databaseId"] not in previous and run["headSha"] == sha:
-                print(f"Waiting for CI run {run['databaseId']} on {branch} ({sha}).", flush=True)
-                subprocess.run(["gh", "run", "watch", str(run["databaseId"]),
-                                "--exit-status", "--interval", "10"], check=True, timeout=900)
+                print(f"Waiting for publication run {run['databaseId']} on main ({sha}).", flush=True)
+                watch(run["databaseId"])
                 return
         time.sleep(2)
-    raise RuntimeError(f"No dispatched CI run found for {branch} at {sha}; no unverified merge performed.")
+    raise RuntimeError(f"No dispatched CI run found for main at {sha}.")
 
 
 def validate_pr(pr, sha):
@@ -46,13 +65,13 @@ def validate_pr(pr, sha):
 def publish(number, sha):
     fields = "state,baseRefName,headRefName,headRefOid,isCrossRepository,files"
     validate_pr(json.loads(gh("pr", "view", str(number), "--json", fields)), sha)
-    run_ci(BRANCH, sha)
+    wait_for_pr_ci(number, sha)
     validate_pr(json.loads(gh("pr", "view", str(number), "--json", fields)), sha)
     gh("pr", "merge", str(number), "--squash", "--match-head-commit", sha)
     merged = json.loads(gh("pr", "view", str(number), "--json", "state,mergeCommit"))
     if merged["state"] != "MERGED":
         raise RuntimeError("Catalog PR was not merged; image publication was not requested.")
-    run_ci("main", merged["mergeCommit"]["oid"])
+    publish_image(merged["mergeCommit"]["oid"])
 
 
 def main():
