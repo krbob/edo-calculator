@@ -138,17 +138,20 @@ i uruchom testy. Katalog nie odświeża się podczas startu aplikacji.
 Workflow [Refresh EDO catalog](../.github/workflows/catalog.yml) działa codziennie o 07:17 UTC
 (08:17 zimą i 09:17 latem w Polsce) i na żądanie przez `workflow_dispatch`.
 Zmiana katalogu tworzy lub aktualizuje PR z gałęzi `automation/edo-catalog`.
-Automat jawnie uruchamia `ci.yml` na tej gałęzi, czeka na sukces i scala wyłącznie zmianę
-`series.json`, sprawdzając SHA przed i po testach. Następnie uruchamia CI na `main`
-i czeka na publikację obrazu. Jawne uruchomienia są potrzebne, bo push i merge wykonane
-przez `GITHUB_TOKEN` nie uruchamiają workflow typu `push`.
+Automat czeka na `ci.yml` uruchomione zdarzeniem `pull_request` dla numeru PR i jego SHA.
+Po zielonym CI scala wyłącznie zmianę `series.json`, ponownie sprawdzając SHA.
+Scalenie za pomocą `GITHUB_TOKEN` nie wyzwala zdarzenia `push` dla CI, więc automat
+uruchamia `ci.yml` na `main` i czeka na publikację obrazu dla scalonego commita.
 
-Automatyzacja używa wyłącznie `GITHUB_TOKEN`; wymaga uprawnień `contents: write`,
-`pull-requests: write`, `actions: write`, `checks: read` oraz włączenia w ustawieniach repozytorium
-**Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests**.
-Ochrona `main` i wymagany `ci-required` nadal obowiązują. Po błędzie parsowania, CI,
-merge lub publikacji cały workflow jest nieudany; szczegóły powiadomień opisuje
-[instrukcja operacyjna](operations.md#alerty-katalogu-emisji).
+Aby PR przechodził CI bez ręcznej zgody, ustaw sekret repozytorium `CATALOG_PR_TOKEN`
+na fine-grained PAT dla tego repozytorium z uprawnieniami **Contents** i **Pull requests**
+w trybie **Read and write**. Tylko krok tworzący gałąź i PR korzysta z tego sekretu.
+Bez niego ten krok używa `GITHUB_TOKEN` i wymaga ustawienia **Actions → General →
+Workflow permissions → Allow GitHub Actions to create and approve pull requests**.
+GitHub wymaga wtedy ręcznej zgody na CI nowego lub zaktualizowanego PR.
+Pozostałe kroki używają `GITHUB_TOKEN` z uprawnieniami określonymi w workflow.
+Błąd parsowania, CI, scalania lub publikacji przerywa workflow. Konfigurację powiadomień
+opisuje [instrukcja operacyjna](operations.md#alerty-katalogu-emisji).
 
 Tokeny wizualne w `web/vendor` to niezmieniony snapshot `stock-ecosystem-ui` v1.0.1
 z repozytorium `stock-analyst-ui`, rewizja `fd1295a60c61e54e9523661a9ae2713680d185d0`.
