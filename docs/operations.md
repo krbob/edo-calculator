@@ -137,8 +137,8 @@ Bezpieczny wejściowy `X-Request-ID` jest zachowywany; brakujący albo niepopraw
 
 ## Alerty katalogu emisji
 
-Workflow **Refresh EDO catalog** codziennie sprawdza rzeczywiste strony emisji.
-Błąd wymaganej strony oznacza nieudany run i pozostawienie całego poprzedniego katalogu.
+Workflow **Refresh EDO catalog** codziennie sprawdza oficjalne listy emisyjne PDF.
+Błąd wymaganego dokumentu oznacza nieudany run i pozostawienie całego poprzedniego katalogu.
 Log wskazuje serię, adres źródła i powód błędu. Katalog w działającym obrazie pozostaje
 dostępny; nie jest zastępowany pustymi danymi. Nowy obraz powstaje po zmianie danych
 i udanym CI, a nie po każdym sprawdzeniu.
@@ -151,8 +151,8 @@ powinni odpowiadać oczekiwanemu odbiorcy. Szczegóły opisuje
 [dokumentacja GitHub](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs).
 Samo obserwowanie repozytorium nie zastępuje ustawienia powiadomień Actions.
 
-Po alercie sprawdź pierwszy nieudany krok. Dla błędu parsera popraw selektory i dodaj
-przykład HTML do testów; dla awarii sieci ponów **Refresh EDO catalog** przez **Run workflow**.
+Po alercie sprawdź pierwszy nieudany krok. Dla błędu parsera popraw reguły odczytu i dodaj
+list emisyjny PDF do testów; dla awarii sieci ponów **Refresh EDO catalog** przez **Run workflow**.
 Jeśli PR został już scalony, a publikacja obrazu nie powiodła się, ponów nieudane zadanie
 publikacji w **CI Pipeline** albo uruchom ten workflow ręcznie na `main`.
 Jeśli CI katalogowego PR ma stan `action_required`, sprawdź różnice w `series.json`

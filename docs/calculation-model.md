@@ -17,7 +17,7 @@ zakupu pozostaje wymagana, ponieważ określa granice okresów i liczbę dni nal
 
 `principal` jest analityczną bazą wyceny pro-rata. Nie musi być wielokrotnością oficjalnego nominału jednej obligacji, czyli 100 PLN. Portfolio pobiera wycenę dla 100 PLN i skaluje ją liczbą jednostek. Klient modelujący rzeczywiste zlecenie powinien osobno sprawdzać całkowitą liczbę obligacji.
 
-Model nie uwzględnia podatku, opłaty za przedterminowy wykup, ograniczeń sprzedażowych ani indywidualnych zasad rozliczenia emitenta. Wynik jest wyceną analityczną, a nie gwarantowaną kwotą wypłaty. Aktualne warunki produktu publikuje [serwis obligacji skarbowych](https://www.obligacjeskarbowe.pl/oferta-obligacji/obligacje-10-letnie-edo/).
+Model nie uwzględnia podatku, opłaty za przedterminowy wykup, ograniczeń sprzedażowych ani indywidualnych zasad rozliczenia emitenta. Wynik jest wyceną analityczną, a nie gwarantowaną kwotą wypłaty. Aktualne warunki produktu publikuje [serwis obligacji skarbowych](https://www.obligacjeskarbowe.pl/oferta/obligacje-10-letnie-edo).
 
 ## Ograniczenia wejścia
 

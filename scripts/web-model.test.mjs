@@ -76,8 +76,11 @@ test('bundled catalog has distinct, coherent series with official provenance', a
     assert.equal(entry.code.slice(3, 5), entry.saleStart.slice(5, 7));
     assert.equal(Number(entry.code.slice(5)), (Number(entry.saleStart.slice(0, 4)) + 10) % 100);
     assert.equal(entry.saleStart.slice(0, 7), entry.saleEnd.slice(0, 7));
-    assert.equal(new URL(entry.sourceUrl).hostname, 'www.obligacjeskarbowe.pl');
-    assert.ok(entry.sourceUrl.endsWith(`/${entry.code.toLowerCase()}/`));
+    const source = new URL(entry.sourceUrl);
+    assert.equal(source.origin, 'https://www.obligacjeskarbowe.pl');
+    // Older snapshots cite offer pages; reverified entries cite the official issue PDF.
+    assert.ok(source.pathname === `/oferta-obligacji/obligacje-10-letnie-edo/${entry.code.toLowerCase()}/`
+      || /^\/api\/public\/[A-Za-z0-9-]+\.pdf$/.test(source.pathname));
     assert.ok(entry.verifiedAt <= catalog.updatedAt);
     assert.doesNotThrow(() => parseInputs({ ...raw, purchaseDate: entry.saleStart, asOf: entry.saleEnd }, entry, entry.saleEnd));
   }

@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-04",
   "series": [
     {
       "code": "EDO1236",
@@ -7,8 +7,8 @@
       "saleEnd": "2026-12-31",
       "firstPeriodRate": "5.35",
       "margin": "2.00",
-      "sourceUrl": "https://www.obligacjeskarbowe.pl/oferta-obligacji/obligacje-10-letnie-edo/edo1236/",
-      "verifiedAt": "2026-12-02"
+      "sourceUrl": "https://www.obligacjeskarbowe.pl/api/public/284eb758-8651-4a1c-81f8-a1d45ad526ad.pdf",
+      "verifiedAt": "2026-12-04"
     },
     {
       "code": "EDO1136",
@@ -16,8 +16,8 @@
       "saleEnd": "2026-11-30",
       "firstPeriodRate": "5.35",
       "margin": "2.00",
-      "sourceUrl": "https://www.obligacjeskarbowe.pl/oferta-obligacji/obligacje-10-letnie-edo/edo1136/",
-      "verifiedAt": "2026-11-02"
+      "sourceUrl": "https://www.obligacjeskarbowe.pl/api/public/25f35d9b-0ea3-4cb9-b3c2-cd9200473a57.pdf",
+      "verifiedAt": "2026-12-04"
     },
     {
       "code": "EDO1036",
@@ -1006,8 +1006,8 @@
       "saleEnd": "2017-01-31",
       "firstPeriodRate": "2.70",
       "margin": "1.50",
-      "sourceUrl": "https://www.obligacjeskarbowe.pl/oferta-obligacji/obligacje-10-letnie-edo/edo0127/",
-      "verifiedAt": "2026-11-02"
+      "sourceUrl": "https://www.obligacjeskarbowe.pl/api/public/4455d201-4af0-4cd1-a670-b6a77d912e7b.pdf",
+      "verifiedAt": "2026-12-04"
     }
   ]
 }

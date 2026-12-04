@@ -33,6 +33,13 @@ jobs:
         with:
           node-version: '24.21.0'
 
+      - name: Install PDF text extractor
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y poppler-utils
+          fi
+
       - name: Verify WebUI and catalog parser
         run: |
           node --test scripts/web-model.test.mjs

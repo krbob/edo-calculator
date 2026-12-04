@@ -108,24 +108,34 @@ używane jedynie do geometrii wykresu. Historia kończy się najpóźniej w dniu
 Zmiana formularza usuwa poprzedni wynik i anuluje stare żądanie, aby nie pokazywać wyceny
 nieaktualnych parametrów. Data domyślna używa strefy `Europe/Warsaw`.
 
-Katalog zawiera wyłącznie warunki z odczytanych stron oficjalnego serwisu
-[Obligacji Skarbowych](https://www.obligacjeskarbowe.pl/oferta-obligacji/obligacje-10-letnie-edo/).
-Obliczenia nadal korzystają z CPI GUS na backendzie. Odświeżenie snapshotu wymaga Pythona 3.9+
-i dostępu do internetu:
+Katalog zawiera wyłącznie zweryfikowane warunki oficjalnego serwisu
+[Obligacji Skarbowych](https://www.obligacjeskarbowe.pl/listy-emisyjne).
+Po przebudowie serwisu w grudniu 2026 importer pobiera indeks bieżących i zapadłych emisji
+z publicznego API `treasury-bond-issue-filter-options`, rozwiązuje identyfikator przez
+`treasury-bond-issue-search` i odczytuje warunki z listu emisyjnego PDF. Używa identyfikatora
+z indeksu, ponieważ część identyfikatorów różni się od symbolu obligacji.
+`sourceUrl` zweryfikowanego wpisu wskazuje dokładny PDF. Starsze wpisy zachowują poprzednie
+linki do czasu ponownej weryfikacji. Obliczenia nadal korzystają z CPI GUS na backendzie.
+Odświeżenie snapshotu wymaga Pythona 3.9+, `pdftotext` i dostępu do internetu.
+Zainstaluj `poppler-utils` na Linuxie (`sudo apt-get install poppler-utils`) lub `poppler`
+na macOS (`brew install poppler`), a następnie uruchom:
 
 ```bash
 python3 scripts/update-edo-catalog.py
 ```
 
 Domyślny zakres to emisje od 2017 roku do bieżącego miesiąca; można podać `--from-year 2024`.
-Skrypt wykonuje najwyżej dwa żądania jednocześnie. Sprawdza symbol, daty sprzedaży oraz jawne
-wartości stopy pierwszego okresu i marży. Błąd bieżącej lub wcześniej zapisanej serii przerywa
+Skrypt wykonuje najwyżej dwa żądania jednocześnie. Sprawdza symbol emisji w metadanych i treści
+listu, pełne daty sprzedaży oraz jawne wartości stopy pierwszego okresu i marży kolejnych okresów.
+Nie korzysta z symboli obligacji wymienionych tylko jako wykupywane w drodze zamiany ani z marży
+pierwszego okresu występującej w starszych listach. Niejednoznaczne lub niezgodne daty w źródle
+są błędem, a nie podstawą do zgadywania. Błąd bieżącej lub wcześniej zapisanej serii przerywa
 całą aktualizację bez nadpisania pliku. Nieznane, niedostępne serie archiwalne są raportowane
 i pomijane przy pełnym odświeżeniu. Błędy sieci, `429` i `5xx` mają najwyżej trzy próby;
 błędy parsowania i `404` nie są ponawiane w tym samym uruchomieniu.
 
 Tryb `--daily` sprawdza bieżącą i poprzednią emisję oraz najstarszą serię z katalogu jako
-kontrolę starszego HTML. Uzupełnia też miesiące pominięte od ostatniej zapisanej emisji.
+kontrolę starszego formatu listów. Uzupełnia też miesiące pominięte od ostatniej zapisanej emisji.
 Każdy odczyt tego trybu jest wymagany: nawet częściowy błąd kończy proces kodem `1`
 i zachowuje cały poprzedni plik. Opcja `--output /tmp/series.json` pozwala sprawdzić kopię katalogu.
 
@@ -159,7 +169,8 @@ Test JavaScript sprawdza SHA-256 względem dołączonego manifestu.
 
 Testy JVM sprawdzają serwowanie zasobów i zachowanie błędów API. Testy Node obejmują walidację,
 precyzję kwot, rocznicę zakupu, zapadalność, datę warszawską i spójność katalogu. Testy Pythona
-sprawdzają parser na lokalnych przykładach i nie korzystają z internetu. Przy zmianach widoku
+sprawdzają ekstrakcję i parser na lokalnych listach emisyjnych PDF i nie korzystają z internetu;
+wymagają `pdftotext`, instalowanego także w obu workflow CI. Przy zmianach widoku
 sprawdź także formularz, wykres i komunikaty błędów w przeglądarce, na szerokim i wąskim ekranie.
 
 ## Integracja z Portfolio

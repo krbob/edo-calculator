@@ -28,16 +28,23 @@ jobs:
         with:
           ref: main
 
+      - name: Install PDF text extractor
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y poppler-utils
+          fi
+
       - name: Test catalog automation
         run: |
           python3 scripts/test-edo-catalog.py
           python3 scripts/test-catalog-publish.py
 
-      - name: Check official emission pages
+      - name: Check official issue letters
         run: |
           set -euo pipefail
+          trap 'cat "$RUNNER_TEMP/catalog-refresh.log" >> "$GITHUB_STEP_SUMMARY"' EXIT
           python3 scripts/update-edo-catalog.py --daily 2>&1 | tee "$RUNNER_TEMP/catalog-refresh.log"
-          cat "$RUNNER_TEMP/catalog-refresh.log" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create or update catalog PR only when terms changed
         id: catalog
@@ -51,7 +58,7 @@ jobs:
           commit-message: 'chore: update verified EDO emission terms'
           title: 'chore: update verified EDO emission terms'
           body: |
-            Updates the catalog from official emission pages after validating series codes, sale dates, first-year rates and margins.
+            Updates the catalog from official issue letters after validating series codes, sale dates, first-year rates and margins.
             Verification timestamps alone do not change the catalog. Required CI runs before automatic merge, followed by image publication.
 
       - name: Verify, merge and publish changed catalog
@@ -66,4 +73,4 @@ jobs:
         if: failure()
         run: |
           echo '::error::Catalog automation failed. Inspect the failed step for the affected series or CI run.'
-          echo 'Catalog automation failed. A failed page check preserves the previous catalog. See the failed step for details.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Catalog automation failed. A failed issue-letter check preserves the previous catalog. See the failed step for details.' >> "$GITHUB_STEP_SUMMARY"

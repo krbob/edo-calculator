@@ -77,7 +77,7 @@ z datą sprawdzenia i linkiem do źródła. GitHub Actions codziennie sprawdza e
 nowe dane przechodzą CI i automatyczną publikację obrazu. Sposób aktualizacji opisuje
 [przewodnik rozwoju](docs/development.md#webui-i-katalog-serii).
 
-Pełna lokalna weryfikacja:
+Pełna lokalna weryfikacja (testy katalogu wymagają `pdftotext` z pakietu Poppler):
 
 ```bash
 ./gradlew test detekt assemble
