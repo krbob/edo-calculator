@@ -3,6 +3,7 @@ import json
 import subprocess
 from io import BytesIO
 import tempfile
+import time
 import unittest
 from datetime import date
 from pathlib import Path
@@ -108,15 +109,16 @@ class CatalogTest(unittest.TestCase):
 
     def test_network_failures_have_bounded_retries(self):
         with patch.object(catalog, "urlopen", side_effect=OSError("timeout")) as get, \
-                patch.object(catalog.time, "sleep") as sleep:
+                patch.object(catalog, "time") as retry_time:
             entry, error = catalog.fetch_month((2020, 1), "edo0130")
         self.assertIsNone(entry)
         self.assertIn("EDO0130: timeout", error)
         self.assertEqual(get.call_count, 3)
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+        self.assertEqual([call.args[0] for call in retry_time.sleep.call_args_list], [1, 2])
 
     def test_missing_document_is_not_retried(self):
-        missing = HTTPError("https://example.test/", 404, "Not Found", {}, None)
+        missing = HTTPError("https://example.test/", 404, "Not Found", {}, BytesIO())
+        self.addCleanup(missing.close)
         with patch.object(catalog, "urlopen", side_effect=missing) as get:
             entry, error = catalog.fetch_month((2020, 1), "edo0130")
         self.assertIsNone(entry)
@@ -124,17 +126,27 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(get.call_count, 1)
 
     def test_transient_pdf_error_retries_only_the_pdf_request(self):
+        run = subprocess.run
+
+        def run_with_wait(*args, **kwargs):
+            # Deterministically exercise the sleep that subprocess may use while waiting.
+            time.sleep(0.001)
+            return run(*args, **kwargs)
+
         for status in (429, 503):
+            unavailable = HTTPError(source_url("EDO1236"), status, "Unavailable", {}, BytesIO())
+            self.addCleanup(unavailable.close)
             responses = [BytesIO(json.dumps(metadata("EDO1236")).encode()),
-                         HTTPError(source_url("EDO1236"), status, "Unavailable", {}, None),
+                         unavailable,
                          BytesIO((FIXTURES / "edo1236.pdf").read_bytes())]
             with self.subTest(status=status), patch.object(catalog, "urlopen", side_effect=responses) as get, \
-                    patch.object(catalog.time, "sleep") as sleep:
+                    patch.object(catalog.subprocess, "run", side_effect=run_with_wait), \
+                    patch.object(catalog, "time") as retry_time:
                 entry, error = catalog.fetch_month((2026, 12), "edo1236")
             self.assertIsNone(error)
             self.assertEqual(entry["code"], "EDO1236")
             self.assertEqual(get.call_count, 3)
-            sleep.assert_called_once_with(1)
+            retry_time.sleep.assert_called_once_with(1)
 
     def test_non_pdf_response_and_extraction_failures_are_reported(self):
         with self.assertRaisesRegex(ValueError, "not a PDF"):
