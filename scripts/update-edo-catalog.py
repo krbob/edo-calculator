@@ -1,84 +1,138 @@
 #!/usr/bin/env python3
-"""Refresh the UI's emission-terms snapshot from official offer pages (Python 3.9+)."""
+"""Refresh the UI's emission-terms snapshot from official issue letters (Python 3.9+ and pdftotext)."""
 
 import argparse
 import calendar
 import json
 import re
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from decimal import Decimal
-from html.parser import HTMLParser
 from pathlib import Path
-from urllib.request import Request, urlopen
 from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "src/main/resources/web/series.json"
-BASE = "https://www.obligacjeskarbowe.pl/oferta-obligacji/obligacje-10-letnie-edo/"
+BASE = "https://www.obligacjeskarbowe.pl"
+ISSUE_API = f"{BASE}/api/modules/treasury-bond-issue"
+MONTH_NAMES = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca",
+               "lipca", "sierpnia", "września", "października", "listopada", "grudnia")
 
 
 class CatalogRefreshError(RuntimeError):
     pass
 
 
-class PageText(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.parts = []
-
-    def handle_data(self, data):
-        self.parts.append(data)
+def series_code(year, month):
+    return f"EDO{month:02}{(year + 10) % 100:02}"
 
 
-def parse_terms(html, year, month):
-    code = f"EDO{month:02}{(year + 10) % 100:02}"
-    parser = PageText()
-    parser.feed(html)
-    text = re.sub(r"\s+", " ", " ".join(parser.parts))
-    if not re.search(rf"Seria:\s*{code}\b", text):
-        raise ValueError("response is not the requested series")
-    if "Oprocentowanie:" not in text or "Kapitalizacja odsetek:" not in text:
-        raise ValueError("interest-rate summary missing; page structure may have changed")
-    summary = text.split("Oprocentowanie:", 1)[1].split("Kapitalizacja odsetek:", 1)[0]
-    rate = re.search(r"([\d,\.]+)\s*%\s*w pierwszym rocznym okresie", summary, re.I)
-    if rate is None:
-        rate = re.search(r"W pierwszym rocznym okresie odsetkowym wynosi\s*([\d,\.]+)\s*%", text, re.I)
-    margin = re.search(r"marża\s*([\d,\.]+)\s*%", summary, re.I)
-    if rate is None or margin is None:
-        raise ValueError("explicit first-period rate or margin missing; manual entry required")
-    sale = re.search(r"Sprzedaż:\s*(\d{2}\.\d{2}\.\d{4})\s*-\s*(\d{2}\.\d{2}\.\d{4})", text)
-    start = date(year, month, 1)
-    end = date(year, month, calendar.monthrange(year, month)[1])
-    if sale is None or tuple(datetime.strptime(day, "%d.%m.%Y").date() for day in sale.groups()) != (start, end):
-        raise ValueError("sale dates do not match the requested month")
-    values = [Decimal(match.group(1).replace(",", ".")) for match in (rate, margin)]
-    if any(not value.is_finite() or not 0 <= value <= 1000 for value in values):
-        raise ValueError("rate outside supported bounds")
-    return dict(code=code, saleStart=start.isoformat(), saleEnd=end.isoformat(),
-                firstPeriodRate=f"{values[0]:.2f}", margin=f"{values[1]:.2f}",
-                sourceUrl=f"{BASE}{code.lower()}/")
-
-
-def fetch_month(month):
-    year, month_number = month
-    code = f"EDO{month_number:02}{(year + 10) % 100:02}"
-    request = Request(f"{BASE}{code.lower()}/", headers={"User-Agent": "EDO-Calculator-Catalog/1.0"})
+def download(url):
+    request = Request(url, headers={"User-Agent": "EDO-Calculator-Catalog/1.0"})
     for attempt in range(3):
         try:
             with urlopen(request, timeout=30) as response:
-                html = response.read().decode("utf-8")
-            return parse_terms(html, year, month_number), None
-        except (ValueError, IndexError) as error:
-            return None, f"{code}: {error} ({request.full_url})"
+                return response.read()
         except OSError as error:
             retryable = not isinstance(error, HTTPError) or error.code == 429 or error.code >= 500
             if not retryable or attempt == 2:
-                return None, f"{code}: {error} ({request.full_url})"
+                raise
             time.sleep(attempt + 1)
+
+
+def emission_ids():
+    # IDs are not always lower-case symbols (e.g. EDO0829 has id edo07829).
+    # Include matured bonds so the historical control continues to work after maturity.
+    result = {}
+    for archive in ("false", "true"):
+        url = f"{ISSUE_API}-filter-options?archive={archive}"
+        try:
+            payload = json.loads(download(url))
+            if not isinstance(payload, dict) or not isinstance(payload.get("edo"), list):
+                raise ValueError("EDO issue index missing")
+            for entry in payload["edo"]:
+                if (not isinstance(entry, dict)
+                        or not isinstance(entry.get("name"), str)
+                        or not re.fullmatch(r"EDO\d{4}", entry["name"])
+                        or not isinstance(entry.get("id"), str)
+                        or not re.fullmatch(r"edo\d+", entry["id"])):
+                    raise ValueError("invalid EDO issue index entry")
+                code, issue_id = entry["name"], entry["id"]
+                if code in result and result[code] != issue_id:
+                    raise ValueError(f"ambiguous issue id for {code}")
+                result[code] = issue_id
+        except (OSError, ValueError) as error:
+            raise CatalogRefreshError(f"Cannot load official issue index: {error} ({url}). "
+                                      "Existing snapshot left unchanged.") from error
+    return result
+
+
+def pdf_text(document):
+    if not document.startswith(b"%PDF-"):
+        raise ValueError("issue letter response is not a PDF")
+    try:
+        result = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", "-", "-"],
+                                input=document, capture_output=True, timeout=30, check=True)
+    except FileNotFoundError as error:
+        raise ValueError("pdftotext is required; install poppler-utils (Linux) or poppler (macOS)") from error
+    except (subprocess.SubprocessError, OSError) as error:
+        raise ValueError("cannot extract text from issue letter PDF") from error
+    return result.stdout.decode("utf-8")
+
+
+def parse_terms(text, year, month, source_url):
+    """Read explicit terms from the issue letter, never from redemption examples."""
+    code = series_code(year, month)
+    text = re.sub(r"\s+", " ", text)
+    issued = re.search(r"emituje emerytalne dziesięcioletnie oszczędnościowe obligacje skarbowe,"
+                       r".{0,300}?o nazwie skróconej (EDO\d{4}), zwane dalej", text)
+    if issued is None or issued.group(1) != code:
+        raise ValueError("issue letter is not the requested series")
+    sale = re.findall(r"Obligacje są oferowane do sprzedaży w dniach od (\d{1,2}) do (\d{1,2}) "
+                      r"(\w+) (\d{4}) r\.", text)
+    start = date(year, month, 1)
+    end = date(year, month, calendar.monthrange(year, month)[1])
+    if sale != [(str(start.day), str(end.day), MONTH_NAMES[month - 1], str(year))]:
+        raise ValueError("sale dates do not match the requested month")
+    number = r"([0-9]+(?:[,.][0-9]+)?)\s*%"
+    rates = re.findall(r"W pierwszym (?:rocznym )?okresie odsetkowym stopa procentowa wynosi "
+                       + number + r" w skali roku", text)
+    margins = re.findall(r"(?:w następnych rocznych okresach odsetkowych|"
+                         r"Stopa procentowa od drugiego do dziesiątego okresu odsetkowego)"
+                         r"[^%]{0,600}?stałą marżę w wysokości " + number, text)
+    if len(rates) != 1 or len(margins) != 1:
+        raise ValueError("explicit first-period rate or subsequent-period margin missing or ambiguous")
+    values = [Decimal(value.replace(",", ".")) for value in (rates[0], margins[0])]
+    if any(not value.is_finite() or not 0 <= value <= 1000 for value in values):
+        raise ValueError("rate outside supported bounds")
+    return dict(code=code, saleStart=start.isoformat(), saleEnd=end.isoformat(),
+                firstPeriodRate=f"{values[0]:.2f}", margin=f"{values[1]:.2f}", sourceUrl=source_url)
+
+
+def fetch_month(month, issue_id):
+    year, month_number = month
+    code = series_code(year, month_number)
+    url = f"{ISSUE_API}-search?{urlencode({'issue_id': issue_id})}"
+    try:
+        if issue_id is None:
+            raise ValueError("series missing from official issue index")
+        metadata = json.loads(download(url))
+        if not isinstance(metadata, dict) or metadata.get("name") != code:
+            raise ValueError("issue metadata is not the requested series")
+        path = metadata.get("file_url")
+        if not isinstance(path, str) or not re.fullmatch(r"/api/public/[A-Za-z0-9-]+\.pdf", path):
+            raise ValueError("official issue PDF URL missing or invalid")
+        url = BASE + path
+        text = pdf_text(download(url))
+        return parse_terms(text, year, month_number, url), None
+    except (OSError, ValueError) as error:
+        return None, f"{code}: {error} ({url})"
 
 
 def series_month(entry):
@@ -90,7 +144,7 @@ def emission_months(previous, today, from_year, daily):
     if daily:
         preceding = (today.year, today.month - 1) if today.month > 1 else (today.year - 1, 12)
         known = [series_month(entry) for entry in previous["series"] if series_month(entry) <= current]
-        # Keep a previously verified historical page as a control for older HTML formats.
+        # Keep a previously verified historical issue as a control for older letter formats.
         months = {current, preceding, min(known) if known else preceding}
         if known:
             latest_year, latest_month = max(known)
@@ -106,12 +160,18 @@ def terms(entry):
     return {key: value for key, value in entry.items() if key != "verifiedAt"}
 
 
-def refresh_catalog(output, today, from_year=2017, daily=False, fetcher=fetch_month):
+def refresh_catalog(output, today, from_year=2017, daily=False, fetcher=None):
     previous = json.loads(output.read_text()) if output.exists() else {"series": []}
     months = emission_months(previous, today, from_year, daily)
     required = set(months) if daily else {
         (today.year, today.month), *(series_month(entry) for entry in previous["series"])
     }
+    if fetcher is None:
+        issue_ids = emission_ids()
+
+        def fetcher(month):
+            return fetch_month(month, issue_ids.get(series_code(*month)))
+
     series = {entry["code"]: entry for entry in previous["series"]}
     refreshed = 0
     failures = []
