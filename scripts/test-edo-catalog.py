@@ -1,3 +1,4 @@
+import calendar
 import importlib.util
 import json
 import subprocess
@@ -30,7 +31,8 @@ class CatalogTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.letters = {code: catalog.pdf_text((FIXTURES / f"{code.lower()}.pdf").read_bytes())
-                       for code in ("EDO0127", "EDO1136", "EDO1236")}
+                       for code in ("EDO0127", "EDO1136", "EDO1236", "EDO0728",
+                                    "EDO0230", "EDO0234", "EDO0134")}
 
     def test_real_issue_letters_cover_all_three_series_from_failed_ci(self):
         for year, month, rate, margin in [(2017, 1, "2.70", "1.50"),
@@ -40,8 +42,57 @@ class CatalogTest(unittest.TestCase):
             with self.subTest(code=code):
                 result = catalog.parse_terms(self.letters[code], year, month, source_url(code))
                 self.assertEqual(result, dict(code=code, saleStart=f"{year}-{month:02}-01",
-                    saleEnd=f"{year}-{month:02}-{catalog.calendar.monthrange(year, month)[1]}",
+                    saleEnd=f"{year}-{month:02}-{calendar.monthrange(year, month)[1]}",
                     firstPeriodRate=rate, margin=margin, sourceUrl=source_url(code)))
+
+    def test_historical_issue_letters_preserve_explicit_terms_and_reviewed_errata(self):
+        for year, month, last_day, rate, margin in [
+            (2018, 7, 31, "2.70", "1.50"),
+            (2020, 2, 28, "2.70", "1.50"),
+            (2024, 2, 28, "6.80", "1.50"),
+            (2024, 1, 31, "6.90", "1.50"),
+        ]:
+            code = catalog.series_code(year, month)
+            with self.subTest(code=code):
+                result = catalog.parse_terms(self.letters[code], year, month, source_url(code))
+                self.assertEqual(result, dict(code=code, saleStart=f"{year}-{month:02}-01",
+                    saleEnd=f"{year}-{month:02}-{last_day}", firstPeriodRate=rate,
+                    margin=margin, sourceUrl=source_url(code)))
+
+    def test_sale_range_is_read_from_letter_instead_of_assuming_a_full_month(self):
+        text = " ".join(self.letters["EDO1236"].split())
+        text = text.replace("od 1 do 31 grudnia 2026", "od 2 do 30 grudnia 2026")
+        result = catalog.parse_terms(text, 2026, 12, source_url("EDO1236"))
+        self.assertEqual((result["saleStart"], result["saleEnd"]), ("2026-12-02", "2026-12-30"))
+
+    def test_errata_are_not_applied_to_other_series_documents_or_clauses(self):
+        for code, year, month, fragment, other_fragment in [
+            ("EDO0728", 2018, 7, "30 31 lipca", "29 31 lipca"),
+            ("EDO0134", 2024, 1, "wynos 6,90%", "wynos 6,80%"),
+        ]:
+            text = " ".join(self.letters[code].split())
+            with self.subTest(code=code):
+                with self.assertRaises(ValueError):
+                    catalog.parse_terms(text, year, month, source_url("EDO1236"))
+                with self.assertRaises(ValueError):
+                    catalog.parse_terms(text.replace(fragment, other_fragment), year, month, source_url(code))
+                other_code = catalog.series_code(year + 1, month)
+                other_text = text.replace(f"o nazwie skróconej {code}", f"o nazwie skróconej {other_code}")
+                other_text = other_text.replace(f"{year} r.", f"{year + 1} r.")
+                with self.assertRaises(ValueError):
+                    catalog.parse_terms(other_text, year + 1, month, source_url(code))
+
+    def test_corrected_letters_need_no_exception_or_original_url(self):
+        for code, year, month, original, corrected in [
+            ("EDO0728", 2018, 7, "30 31 lipca", "31 lipca"),
+            ("EDO0134", 2024, 1, "wynos 6,90%", "wynosi 6,90%"),
+        ]:
+            text = " ".join(self.letters[code].split()).replace(original, corrected)
+            with self.subTest(code=code):
+                result = catalog.parse_terms(text, year, month, f"{catalog.BASE}/api/public/revised.pdf")
+                self.assertEqual(result["code"], code)
+                self.assertEqual(result["saleEnd"], f"{year}-{month:02}-31")
+                self.assertEqual(result["firstPeriodRate"], "2.70" if code == "EDO0728" else "6.90")
 
     def test_series_mentioned_for_redemption_does_not_identify_issued_bond(self):
         self.assertIn("EDO1226", self.letters["EDO1236"])
@@ -53,9 +104,14 @@ class CatalogTest(unittest.TestCase):
         rate = "W pierwszym okresie odsetkowym stopa procentowa wynosi 5,35% w skali roku"
         margin = "stałą marżę w wysokości 2,00%"
         variants = [
-            text.replace("od 1 do 31 grudnia 2026", "od 1 do 30 grudnia 2026"),
+            text.replace("od 1 do 31 grudnia 2026", "od 0 do 31 grudnia 2026"),
+            text.replace("od 1 do 31 grudnia 2026", "od 1 do 32 grudnia 2026"),
+            text.replace("od 1 do 31 grudnia 2026", "od 31 do 1 grudnia 2026"),
             text.replace("od 1 do 31 grudnia 2026", "od 1 do 30 31 grudnia 2026"),
             text.replace("od 1 do 31 grudnia 2026", "od 1 do 31 listopada 2026"),
+            text.replace("od 1 do 31 grudnia 2026", "od 1 do 31 grudnia 2025"),
+            text + " Obligacje są oferowane do sprzedaży w dniach od 1 do 30 grudnia 2026 r.",
+            text + " Obligacje są oferowane do sprzedaży w dniach od 1 do 30 31 grudnia 2026 r.",
             text.replace(rate, ""),
             text.replace(margin, "marżę zgodnie z tabelą"),
             text.replace("5,35%", "1001%"),
@@ -183,7 +239,7 @@ class IssueIndexTest(unittest.TestCase):
 def entry(year, month, rate="5.75", verified="2026-10-01"):
     code = f"EDO{month:02}{(year + 10) % 100:02}"
     return dict(code=code, saleStart=f"{year}-{month:02}-01",
-                saleEnd=f"{year}-{month:02}-{catalog.calendar.monthrange(year, month)[1]}",
+                saleEnd=f"{year}-{month:02}-{calendar.monthrange(year, month)[1]}",
                 firstPeriodRate=rate, margin="2.00", sourceUrl=f"{catalog.BASE}/api/public/{code.lower()}.pdf",
                 verifiedAt=verified)
 
