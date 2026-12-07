@@ -114,8 +114,8 @@ Po przebudowie serwisu w grudniu 2026 importer pobiera indeks bieżących i zapa
 z publicznego API `treasury-bond-issue-filter-options`, rozwiązuje identyfikator przez
 `treasury-bond-issue-search` i odczytuje warunki z listu emisyjnego PDF. Używa identyfikatora
 z indeksu, ponieważ część identyfikatorów różni się od symbolu obligacji.
-`sourceUrl` zweryfikowanego wpisu wskazuje dokładny PDF. Starsze wpisy zachowują poprzednie
-linki do czasu ponownej weryfikacji. Obliczenia nadal korzystają z CPI GUS na backendzie.
+`sourceUrl` każdego wpisu wskazuje dokładny PDF; historyczne linki ofertowe zostały zastąpione
+po ponownej weryfikacji warunków. Obliczenia nadal korzystają z CPI GUS na backendzie.
 Odświeżenie snapshotu wymaga Pythona 3.9+, `pdftotext` i dostępu do internetu.
 Zainstaluj `poppler-utils` na Linuxie (`sudo apt-get install poppler-utils`) lub `poppler`
 na macOS (`brew install poppler`), a następnie uruchom:
@@ -127,9 +127,14 @@ python3 scripts/update-edo-catalog.py
 Domyślny zakres to emisje od 2017 roku do bieżącego miesiąca; można podać `--from-year 2024`.
 Skrypt wykonuje najwyżej dwa żądania jednocześnie. Sprawdza symbol emisji w metadanych i treści
 listu, pełne daty sprzedaży oraz jawne wartości stopy pierwszego okresu i marży kolejnych okresów.
+Daty odczytuje z listu i sprawdza ich poprawność, kolejność i zgodność z miesiącem emisji;
+nie zakłada sprzedaży przez cały miesiąc (EDO0230 i EDO0234 kończą ją 28 lutego).
 Nie korzysta z symboli obligacji wymienionych tylko jako wykupywane w drodze zamiany ani z marży
 pierwszego okresu występującej w starszych listach. Niejednoznaczne lub niezgodne daty w źródle
-są błędem, a nie podstawą do zgadywania. Błąd bieżącej lub wcześniej zapisanej serii przerywa
+są błędem, a nie podstawą do zgadywania. Dwa udokumentowane wyjątki dla EDO0728 i EDO0134
+obejmują wyłącznie konkretny symbol, URL dokumentu i dokładne brzmienie klauzuli.
+[Oryginalne PDF-y, uzasadnienie i sumy kontrolne](../scripts/fixtures/edo-catalog/README.md)
+są częścią testów regresji. Błąd bieżącej lub wcześniej zapisanej serii przerywa
 całą aktualizację bez nadpisania pliku. Nieznane, niedostępne serie archiwalne są raportowane
 i pomijane przy pełnym odświeżeniu. Błędy sieci, `429` i `5xx` mają najwyżej trzy próby;
 błędy parsowania i `404` nie są ponawiane w tym samym uruchomieniu.

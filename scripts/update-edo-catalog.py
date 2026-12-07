@@ -2,7 +2,6 @@
 """Refresh the UI's emission-terms snapshot from official issue letters (Python 3.9+ and pdftotext)."""
 
 import argparse
-import calendar
 import json
 import re
 import subprocess
@@ -23,6 +22,20 @@ BASE = "https://www.obligacjeskarbowe.pl"
 ISSUE_API = f"{BASE}/api/modules/treasury-bond-issue"
 MONTH_NAMES = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca",
                "lipca", "sierpnia", "września", "października", "listopada", "grudnia")
+# Exact, reviewed errata only; evidence and original PDFs are in fixtures/edo-catalog.
+# Scope each correction to the issued series, official document URL and full clause.
+ISSUE_TEXT_CORRECTIONS = {
+    "EDO0728": (
+        f"{BASE}/api/public/b3b255d2-3d45-43c4-9ebd-d28fc4eb29cb.pdf",
+        "Obligacje są oferowane do sprzedaży w dniach od 1 do 30 31 lipca 2018 r.",
+        "Obligacje są oferowane do sprzedaży w dniach od 1 do 31 lipca 2018 r.",
+    ),
+    "EDO0134": (
+        f"{BASE}/api/public/7b85cc3f-c585-4b76-8491-636f8fa0475d.pdf",
+        "W pierwszym okresie odsetkowym stopa procentowa wynos 6,90% w skali roku.",
+        "W pierwszym okresie odsetkowym stopa procentowa wynosi 6,90% w skali roku.",
+    ),
+}
 
 
 class CatalogRefreshError(RuntimeError):
@@ -94,12 +107,25 @@ def parse_terms(text, year, month, source_url):
                        r".{0,300}?o nazwie skróconej (EDO\d{4}), zwane dalej", text)
     if issued is None or issued.group(1) != code:
         raise ValueError("issue letter is not the requested series")
-    sale = re.findall(r"Obligacje są oferowane do sprzedaży w dniach od (\d{1,2}) do (\d{1,2}) "
-                      r"(\w+) (\d{4}) r\.", text)
-    start = date(year, month, 1)
-    end = date(year, month, calendar.monthrange(year, month)[1])
-    if sale != [(str(start.day), str(end.day), MONTH_NAMES[month - 1], str(year))]:
+
+    correction = ISSUE_TEXT_CORRECTIONS.get(code)
+    if correction is not None:
+        expected_url, original, corrected = correction
+        if source_url == expected_url and text.count(original) == 1:
+            text = text.replace(original, corrected)
+
+    sale_clause = "Obligacje są oferowane do sprzedaży w dniach od "
+    sale = re.findall(re.escape(sale_clause) + r"(\d{1,2}) do (\d{1,2}) (\w+) (\d{4}) r\.", text)
+    if len(sale) != 1 or text.count(sale_clause) != 1:
+        raise ValueError("sale dates missing or ambiguous")
+    first_day, last_day, month_name, sale_year = sale[0]
+    if (month_name, sale_year) != (MONTH_NAMES[month - 1], str(year)):
         raise ValueError("sale dates do not match the requested month")
+    # Read the actual range: EDO0230 and EDO0234 end on February 28 in leap years.
+    start = date(year, month, int(first_day))
+    end = date(year, month, int(last_day))
+    if start > end:
+        raise ValueError("sale dates are reversed")
     number = r"([0-9]+(?:[,.][0-9]+)?)\s*%"
     rates = re.findall(r"W pierwszym (?:rocznym )?okresie odsetkowym stopa procentowa wynosi "
                        + number + r" w skali roku", text)
