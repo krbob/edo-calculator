@@ -1,6 +1,15 @@
 {
-  "updatedAt": "2026-12-07",
+  "updatedAt": "2027-01-01",
   "series": [
+    {
+      "code": "EDO0137",
+      "saleStart": "2027-01-01",
+      "saleEnd": "2027-01-31",
+      "firstPeriodRate": "5.35",
+      "margin": "2.00",
+      "sourceUrl": "https://www.obligacjeskarbowe.pl/api/public/2a23b9df-ed4a-4b65-8f28-55d203fc529f.pdf",
+      "verifiedAt": "2027-01-01"
+    },
     {
       "code": "EDO1236",
       "saleStart": "2026-12-01",
